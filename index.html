@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NewSQL · Grupo 06</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   NewSQL · Grupo 06
+   Sistema visual: la consola de un clúster distribuido.
+   Los tres colores no son decorativos: cada uno nombra un
+   estado real del modelo.
+     amarillo  = nodo líder / lo que NewSQL añade
+     azul      = réplica / el modelo relacional heredado
+     jade      = confirmado (commit)
+     coral     = costo, latencia, lo que se paga
+   ============================================================ */
+
+:root{
+  --void:#070C18;
+  --slab:#0E1628;
+  --slab2:#131E36;
+  --edge:#22314F;
+  --ice:#E6ECFA;
+  --dim:#8494B4;
+  --dimmer:#5A6B8C;
+
+  --leader:#F2E15C;
+  --replica:#7290FF;
+  --commit:#38D9A0;
+  --cost:#FF7A66;
+
+  --display:"Bricolage Grotesque","Arial Black",system-ui,sans-serif;
+  --body:"Instrument Sans","Helvetica Neue",Arial,sans-serif;
+  --mono:"JetBrains Mono","Consolas","Courier New",monospace;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--void);}
+body{
+  font-family:var(--body);
+  color:var(--ice);
+  display:grid;place-items:center;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* fondo ambiente: retícula de particiones */
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(900px 620px at 78% 8%, rgba(114,144,255,.16), transparent 60%),
+    radial-gradient(700px 500px at 8% 92%, rgba(242,225,92,.07), transparent 62%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.022) 0 1px, transparent 1px 88px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, transparent 1px 88px);
+}
+
+/* ---------- escenario 16:9 escalado ---------- */
+#stage{
+  position:relative;width:1280px;height:720px;
+  transform:scale(var(--k,1));transform-origin:center center;
+  z-index:1;
+}
+
+.slide{
+  position:absolute;inset:0;
+  padding:74px 76px 78px;
+  display:none;
+  opacity:0;
+}
+.slide.on{display:flex;flex-direction:column;justify-content:center;animation:slideIn .42s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes slideIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* revelado escalonado */
+.slide.on .r{animation:rise .5s cubic-bezier(.2,.7,.3,1) backwards}
+.slide.on .r:nth-child(1){animation-delay:.05s}
+.slide.on .r:nth-child(2){animation-delay:.11s}
+.slide.on .r:nth-child(3){animation-delay:.17s}
+.slide.on .r:nth-child(4){animation-delay:.23s}
+.slide.on .r:nth-child(5){animation-delay:.29s}
+.slide.on .r:nth-child(6){animation-delay:.35s}
+.slide.on .r:nth-child(7){animation-delay:.41s}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+
+/* ---------- tipografía ---------- */
+.tag{
+  font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:.22em;text-transform:uppercase;color:var(--dim);
+  display:inline-flex;align-items:center;gap:9px;
+}
+.tag::before{
+  content:"";width:7px;height:7px;border-radius:2px;background:var(--replica);
+  box-shadow:0 0 12px rgba(114,144,255,.85);
+}
+.tag.y::before{background:var(--leader);box-shadow:0 0 12px rgba(242,225,92,.8)}
+.tag.g::before{background:var(--commit);box-shadow:0 0 12px rgba(56,217,160,.8)}
+.tag.c::before{background:var(--cost);box-shadow:0 0 12px rgba(255,122,102,.8)}
+
+h1{font-family:var(--display);font-weight:800;letter-spacing:-.035em;line-height:.9}
+h2{
+  font-family:var(--display);font-weight:700;font-size:46px;
+  letter-spacing:-.028em;line-height:1.02;margin:14px 0 0;
+}
+h3{font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.012em}
+p{font-size:16px;line-height:1.55;color:#C3CEE6}
+.lead{font-size:20px;line-height:1.5;color:#D3DCF0}
+.mono{font-family:var(--mono)}
+.muted{color:var(--dim)}
+
+/* ---------- superficies ---------- */
+.panel{
+  background:linear-gradient(180deg,var(--slab) 0%,#0C1424 100%);
+  border:1px solid var(--edge);border-radius:14px;
+}
+
+/* ============================================================
+   01 · PORTADA
+   ============================================================ */
+#s1{display:none;padding:0}
+#s1.on{display:grid;grid-template-columns:1fr 470px;align-items:center;
+  padding:74px 76px}
+.hero-l{max-width:640px}
+#s1 h1{font-size:132px;background:linear-gradient(96deg,#FFFFFF 20%,#9FB4FF 62%,#F2E15C 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;margin:16px 0 0}
+.hero-sub{font-size:23px;color:var(--dim);margin-top:6px;font-weight:500}
+.thesis{
+  margin-top:26px;padding:15px 20px;border-left:2px solid var(--leader);
+  background:rgba(242,225,92,.05);border-radius:0 10px 10px 0;
+  font-size:18px;line-height:1.45;color:#EEF2FF;
+}
+.meta{margin-top:28px;display:grid;gap:9px}
+.meta div{display:grid;grid-template-columns:132px 1fr;gap:16px;align-items:baseline}
+.meta .names{display:grid;grid-template-columns:1fr 1fr;gap:4px 22px}
+.meta .names span{white-space:nowrap}
+.meta dt{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--dimmer)}
+.meta dd{font-size:14.5px;color:#BCC8E2}
+.fill{color:var(--dimmer);border-bottom:1px dashed var(--edge);padding:0 34px}
+
+/* --- FIRMA: consenso Raft en vivo --- */
+.raft{position:relative;width:420px;height:330px;margin-left:auto}
+.raft svg{position:absolute;inset:0;overflow:visible}
+.node{
+  position:absolute;width:66px;height:66px;border-radius:50%;
+  display:grid;place-items:center;font-family:var(--mono);font-size:11px;
+  font-weight:700;letter-spacing:.06em;
+  border:1.5px solid var(--edge);background:#0B1424;color:var(--dim);
+}
+.node.lead{border-color:var(--leader);color:var(--leader);
+  box-shadow:0 0 0 6px rgba(242,225,92,.07);animation:leadPulse 4s infinite}
+.node.n1{left:0;top:132px}
+.node.n2{right:0;top:24px}
+.node.n3{right:0;bottom:24px}
+.node small{display:block;font-size:8.5px;letter-spacing:.14em;color:var(--dimmer);margin-top:2px}
+@keyframes leadPulse{
+  0%,72%{box-shadow:0 0 0 6px rgba(242,225,92,.07);border-color:var(--leader);color:var(--leader)}
+  80%,96%{box-shadow:0 0 0 12px rgba(56,217,160,.13);border-color:var(--commit);color:var(--commit)}
+  100%{box-shadow:0 0 0 6px rgba(242,225,92,.07);border-color:var(--leader);color:var(--leader)}
+}
+.dot{position:absolute;width:9px;height:9px;border-radius:50%;left:61px;top:161px;opacity:0}
+.dot.w{background:var(--leader);box-shadow:0 0 10px var(--leader)}
+.dot.a{background:var(--commit);box-shadow:0 0 10px var(--commit)}
+@keyframes prop_a{0%{transform:translate(0,0);opacity:0}4%{opacity:1}
+  34%{transform:translate(293px,-108px);opacity:1}39%{opacity:0}100%{opacity:0}}
+@keyframes prop_b{0%{transform:translate(0,0);opacity:0}4%{opacity:1}
+  34%{transform:translate(293px,108px);opacity:1}39%{opacity:0}100%{opacity:0}}
+@keyframes ack_a{0%,40%{transform:translate(293px,-108px);opacity:0}45%{opacity:1}
+  74%{transform:translate(0,0);opacity:1}79%{opacity:0}100%{opacity:0}}
+@keyframes ack_b{0%,40%{transform:translate(293px,108px);opacity:0}45%{opacity:1}
+  74%{transform:translate(0,0);opacity:1}79%{opacity:0}100%{opacity:0}}
+.d1{animation:prop_a 4s infinite linear}
+.d2{animation:prop_b 4s infinite linear}
+.d3{animation:ack_a 4s infinite linear}
+.d4{animation:ack_b 4s infinite linear}
+.raft-cap{
+  position:absolute;bottom:-6px;left:0;font-family:var(--mono);font-size:10px;
+  letter-spacing:.13em;color:var(--dimmer);text-transform:uppercase;
+}
+.raft-cap b{color:var(--commit);font-weight:500}
+
+/* ============================================================
+   02 · FUNDAMENTACIÓN
+   ============================================================ */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:44px;margin-top:34px}
+.merge{display:grid;grid-template-columns:1fr 26px 1fr;gap:0;align-items:stretch;margin-top:4px}
+.mbox{border:1px solid var(--edge);border-radius:11px;padding:14px 16px;background:#0C1424}
+.mbox h4{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+  margin-bottom:7px;font-weight:700}
+.mbox p{font-size:13px;line-height:1.45}
+.mbox.sql h4{color:var(--replica)}
+.mbox.nos h4{color:var(--cost)}
+.plus{display:grid;place-items:center;font-family:var(--mono);color:var(--dimmer);font-size:16px}
+.result{
+  margin-top:12px;border:1px solid rgba(242,225,92,.35);border-radius:11px;
+  padding:14px 16px;background:linear-gradient(180deg,rgba(242,225,92,.07),transparent);
+}
+.result h4{font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:var(--leader);
+  text-transform:uppercase;margin-bottom:7px}
+.result p{font-size:13.5px}
+
+.tl{margin-top:14px;position:relative;padding-left:2px}
+.tl-row{display:grid;grid-template-columns:74px 1fr;gap:16px;padding:11px 0;
+  border-bottom:1px solid rgba(34,49,79,.7)}
+.tl-row:last-child{border-bottom:0}
+.tl-y{font-family:var(--mono);font-size:19px;font-weight:700;color:var(--replica);line-height:1}
+.tl-row:nth-child(2) .tl-y{color:var(--leader)}
+.tl-row:nth-child(3) .tl-y{color:var(--commit)}
+.tl-row:nth-child(4) .tl-y{color:var(--cost)}
+.tl-row p{font-size:13.5px;line-height:1.45}
+
+/* --- diagramas de escalado (02) --- */
+.chips{display:flex;align-items:flex-end;gap:3px;height:26px;margin-bottom:9px}
+.chips i{display:block;border-radius:2px;background:var(--replica);opacity:.85}
+.chips.one i{width:15px;height:26px}
+.chips.many i{width:8px;height:15px;background:var(--cost)}
+.chips.acid i{width:8px;height:15px;background:var(--leader)}
+.chips b{font-family:var(--mono);font-size:9px;color:var(--dimmer);align-self:center;
+  margin-left:6px;font-weight:500;letter-spacing:.08em}
+
+/* --- mapa de nodos (03) --- */
+.nodes{margin-top:16px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.nd{border:1px solid var(--edge);border-radius:10px;padding:11px 13px;background:#0C1526}
+.nd h5{font-family:var(--mono);font-size:12px;color:var(--ice);margin-bottom:8px;font-weight:700}
+.nd h5 span{float:right;font-size:8.5px;letter-spacing:.12em;color:var(--dimmer);font-weight:500}
+.nd em{display:flex;justify-content:space-between;align-items:center;font-style:normal;
+  font-family:var(--mono);font-size:10px;padding:3px 0;color:#93A4C4}
+.nd em b{font-size:8.5px;letter-spacing:.1em;padding:1px 6px;border-radius:10px;font-weight:500}
+.nd em b.L{color:var(--leader);border:1px solid rgba(242,225,92,.4)}
+.nd em b.R{color:var(--dimmer);border:1px solid var(--edge)}
+/* --- punto caliente vs repartido (04) --- */
+.spread{margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.sp{border:1px solid var(--edge);border-radius:10px;padding:11px 13px;background:#0C1526}
+.sp h5{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+  margin-bottom:9px;font-weight:700}
+.sp.bad h5{color:var(--cost)} .sp.good h5{color:var(--commit)}
+.sp .bars{display:flex;gap:6px;align-items:flex-end;height:34px}
+.sp .bars i{flex:1;border-radius:3px 3px 0 0;background:#1B2740;transition:height .8s cubic-bezier(.2,.7,.3,1)}
+.sp.bad .bars i{height:8%} .sp.bad .bars i:first-child{height:100%;background:var(--cost)}
+.sp.good .bars i{height:62%;background:var(--commit);opacity:.85}
+.sp p{font-family:var(--mono);font-size:10px;letter-spacing:.06em;margin-top:9px;
+  color:var(--dimmer)}
+
+/* --- latencias (05) --- */
+.lat{margin-top:16px;border-top:1px solid var(--edge);padding-top:14px;display:grid;gap:8px}
+.lat-h{font-family:var(--mono);font-size:10px;letter-spacing:.17em;text-transform:uppercase;
+  color:var(--dimmer);margin-bottom:2px}
+.lat-r{display:grid;grid-template-columns:264px 1fr 92px;gap:16px;align-items:center;font-size:12.5px}
+.lat-r span:first-child{color:#A9B8D6}
+.lat-b{height:7px;border-radius:4px;background:#141F36;overflow:hidden}
+.lat-b i{display:block;height:100%;width:0;border-radius:4px;
+  transition:width 1s cubic-bezier(.2,.7,.3,1)}
+.lat-r.go .lat-b i{width:var(--w)}
+.lat-r em{font-style:normal;font-family:var(--mono);font-size:11.5px;text-align:right}
+
+/* --- mecanismo de consenso (06) --- */
+.mech{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;padding:3px 8px;
+  border-radius:5px;border:1px solid var(--edge);color:#93A4C4;justify-self:start;white-space:nowrap}
+
+/* --- chip de partición en el diagrama (07) --- */
+.pchip{position:absolute;font-family:var(--mono);font-size:9px;letter-spacing:.06em;
+  padding:3px 8px;border-radius:12px;border:1px solid rgba(56,217,160,.4);
+  color:var(--commit);background:#0A1424;white-space:nowrap}
+
+/* --- contador de cupos (08) --- */
+.stat{display:flex;align-items:center;justify-content:space-between;
+  border:1px solid var(--edge);border-radius:10px;padding:10px 16px;background:#0C1526;
+  margin-bottom:12px}
+.stat span{font-family:var(--mono);font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--dimmer)}
+.stat b{font-family:var(--mono);font-size:26px;font-weight:700;color:var(--leader);
+  transition:color .35s}
+.stat b.zero{color:var(--commit)}
+
+/* --- árbol de decisión (10) --- */
+.flow{margin-top:24px;display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.flow .q{font-size:12.5px;padding:7px 14px;border-radius:20px;border:1px solid var(--edge);
+  background:#0C1526;color:#B4C3E0}
+.flow .ar{font-family:var(--mono);color:var(--dimmer);font-size:12px}
+.flow .res{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;
+  padding:7px 14px;border-radius:20px;font-weight:700}
+.flow .res.yes{color:var(--commit);border:1px solid rgba(56,217,160,.45);
+  background:rgba(56,217,160,.07)}
+.flow .res.no{color:var(--dim);border:1px solid var(--edge)}
+
+/* bloques de contenido reutilizables */
+.strip{margin-top:18px;display:grid;gap:11px}
+.strip div{border-left:2px solid var(--edge);padding:1px 0 1px 13px}
+.strip div:first-child{border-color:var(--leader)}
+.strip div:last-child{border-color:var(--cost)}
+.strip b{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.15em;
+  text-transform:uppercase;color:var(--dim);margin-bottom:4px;font-weight:700}
+.strip span{font-size:13px;line-height:1.45;color:#C3CEE6}
+
+.reqs{margin-top:26px;border-top:1px solid var(--edge);padding-top:14px}
+.reqs-l{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.17em;
+  text-transform:uppercase;color:var(--dimmer);margin-bottom:11px}
+.reqs div{display:flex;flex-wrap:wrap;gap:7px}
+.reqs em{font-style:normal;font-size:11.5px;padding:5px 11px;border-radius:20px;
+  border:1px solid var(--edge);background:#0C1526;color:#B4C3E0}
+
+.ann{margin-top:14px;display:grid;gap:10px}
+.ann div{border-left:2px solid var(--leader);padding:1px 0 1px 13px}
+.ann div:last-child{border-color:var(--commit)}
+.ann b{display:block;font-family:var(--mono);font-size:11.5px;color:var(--leader);
+  margin-bottom:3px;font-weight:500}
+.ann div:last-child b{color:var(--commit)}
+.ann span{font-size:12px;line-height:1.45;color:#A9B8D6}
+
+/* ============================================================
+   03 · COMPONENTES — la tabla anotada
+   ============================================================ */
+.tblwrap{margin-top:26px;display:grid;grid-template-columns:1fr 352px;gap:40px}
+.rel{border:1px solid var(--edge);border-radius:12px;overflow:hidden;background:#0B1424}
+.rel-h{display:grid;grid-template-columns:1.1fr 1.5fr 1fr .9fr;
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--dim);background:#101B31;border-bottom:1px solid var(--edge)}
+.rel-h span{padding:9px 12px}
+.rel-r{display:grid;grid-template-columns:1.1fr 1.5fr 1fr .9fr;
+  font-family:var(--mono);font-size:12px;color:#B8C6E4;border-bottom:1px solid rgba(34,49,79,.55)}
+.rel-r span{padding:8px 12px}
+.rel-r:last-child{border-bottom:0}
+.rng{position:relative}
+.rng::after{
+  content:attr(data-rng);position:absolute;right:9px;top:50%;transform:translateY(-50%);
+  font-size:9px;letter-spacing:.1em;padding:2px 7px;border-radius:20px;
+}
+.p1{background:rgba(114,144,255,.07)}
+.p1 .rng::after{content:"range 1 → n1 n2 n3";color:var(--replica);
+  border:1px solid rgba(114,144,255,.4)}
+.p2{background:rgba(56,217,160,.06)}
+.p2 .rng::after{content:"range 2 → n2 n3 n1";color:var(--commit);
+  border:1px solid rgba(56,217,160,.4)}
+.rel-f{padding:10px 12px;font-family:var(--mono);font-size:10.5px;color:var(--dimmer);
+  background:#0C1526;letter-spacing:.05em}
+.rel-f b{color:var(--leader);font-weight:500}
+
+.notes-list{display:grid;gap:13px}
+.nl{display:grid;grid-template-columns:26px 1fr;gap:12px;align-items:start}
+.nl i{
+  width:26px;height:26px;border-radius:7px;display:grid;place-items:center;
+  font-family:var(--mono);font-size:11px;font-weight:700;font-style:normal;
+  background:rgba(114,144,255,.12);color:var(--replica);border:1px solid rgba(114,144,255,.3)
+}
+.nl.hot i{background:rgba(242,225,92,.12);color:var(--leader);border-color:rgba(242,225,92,.35)}
+.nl h3{font-size:15px;margin-bottom:3px}
+.nl p{font-size:13px;line-height:1.45}
+.verdict{
+  margin-top:20px;font-size:13.5px;color:var(--leader);
+  border-top:1px solid rgba(242,225,92,.25);padding-top:13px;line-height:1.45
+}
+
+/* ============================================================
+   04 / 08 · TERMINAL
+   ============================================================ */
+.term{background:#0A1120;border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+.term-b{display:flex;align-items:center;gap:7px;padding:9px 13px;background:#0D1729;
+  border-bottom:1px solid var(--edge)}
+.term-b i{width:9px;height:9px;border-radius:50%;display:block}
+.term-b i:nth-child(1){background:var(--cost)}
+.term-b i:nth-child(2){background:var(--leader)}
+.term-b i:nth-child(3){background:var(--commit)}
+.term-b span{font-family:var(--mono);font-size:11px;color:var(--dimmer);margin-left:8px}
+.term pre{
+  font-family:var(--mono);font-size:12.5px;line-height:1.72;padding:16px 18px;
+  color:#C9D6F0;white-space:pre;overflow:hidden;
+}
+.k{color:var(--replica)}
+.t{color:#9FE8C8}
+.s{color:#E8C98A}
+.c{color:var(--dimmer)}
+.hl{color:var(--leader);font-weight:500}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:34px;margin-top:26px}
+.rules{display:grid;gap:11px;align-content:start}
+.rule{border:1px solid var(--edge);border-radius:10px;padding:12px 14px;background:#0C1424}
+.rule h3{font-size:14.5px;margin-bottom:4px}
+.rule p{font-size:12.5px;line-height:1.42}
+.rule b{font-family:var(--mono);font-size:11.5px;color:var(--leader);font-weight:500}
+
+/* ============================================================
+   05 · BALANCE
+   ============================================================ */
+.scale{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:26px;
+  border:1px solid var(--edge);border-radius:14px;overflow:hidden}
+.col{padding:18px 24px}
+.col.gain{background:linear-gradient(180deg,rgba(56,217,160,.06),transparent)}
+.col.cost{background:linear-gradient(180deg,rgba(255,122,102,.06),transparent);
+  border-left:1px solid var(--edge)}
+.col h3{font-family:var(--mono);font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;
+  margin-bottom:11px}
+.col.gain h3{color:var(--commit)}
+.col.cost h3{color:var(--cost)}
+.item{display:grid;grid-template-columns:18px 1fr;gap:11px;padding:6px 0;
+  border-bottom:1px solid rgba(34,49,79,.6)}
+.item:last-child{border-bottom:0}
+.item em{font-family:var(--mono);font-style:normal;font-size:13px;line-height:1.3}
+.col.gain .item em{color:var(--commit)}
+.col.cost .item em{color:var(--cost)}
+.item h4{font-family:var(--body);font-size:13.5px;font-weight:600;margin-bottom:1px}
+.item p{font-size:11.5px;line-height:1.38}
+.trade{margin-top:18px;text-align:center;font-size:14px;color:var(--dim)}
+.trade b{color:var(--ice);font-weight:600}
+
+/* ============================================================
+   06 · MOTORES
+   ============================================================ */
+.engines{margin-top:26px;display:grid;gap:0;border-top:1px solid var(--edge)}
+.eng{
+  display:grid;grid-template-columns:176px 126px 132px 1fr 88px;gap:15px;align-items:center;
+  padding:14px 14px;border-bottom:1px solid rgba(34,49,79,.7);
+  transition:background .2s;
+}
+.eng.pick{background:rgba(56,217,160,.06);border-left:2px solid var(--commit);
+  padding-left:12px}
+.eng b{font-family:var(--mono);font-size:15px;font-weight:700;letter-spacing:-.01em}
+.eng .org{font-size:12.5px;color:var(--dimmer)}
+.eng p{font-size:13px}
+.eng .badge{
+  justify-self:end;font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;
+  text-transform:uppercase;padding:4px 9px;border-radius:20px;
+  border:1px solid var(--edge);color:var(--dimmer)
+}
+.eng.pick .badge{border-color:rgba(56,217,160,.45);color:var(--commit)}
+.choice{
+  margin-top:20px;display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center;
+  border:1px solid rgba(56,217,160,.3);border-radius:12px;padding:15px 20px;
+  background:linear-gradient(90deg,rgba(56,217,160,.07),transparent)
+}
+.choice .lbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--commit)}
+.choice p{font-size:13.5px}
+
+/* ============================================================
+   07 · DIAGRAMA
+   ============================================================ */
+.caso{display:grid;grid-template-columns:1fr 372px;gap:40px;margin-top:24px}
+.er{position:relative;width:700px;height:386px}
+.er svg{position:absolute;inset:0}
+.ent{
+  position:absolute;width:168px;height:56px;border-radius:10px;
+  border:1px solid var(--edge);background:#0C1526;
+  display:grid;place-items:center;font-family:var(--mono);font-size:11.5px;
+  font-weight:500;letter-spacing:.05em;color:#C0CDE8;
+}
+.ent.core{
+  border-color:var(--leader);color:#0A0F1C;font-weight:700;
+  background:linear-gradient(180deg,#F2E15C,#DCC93F);
+  box-shadow:0 0 0 5px rgba(242,225,92,.08)
+}
+.ent.join{border-color:var(--commit);color:var(--commit)}
+.card-l{font-family:var(--mono);font-size:9.5px;fill:var(--dimmer);letter-spacing:.06em}
+.er-cap{position:absolute;bottom:-26px;left:0;font-family:var(--mono);font-size:10.5px;
+  color:var(--dimmer);letter-spacing:.05em}
+.why{display:grid;gap:12px;align-content:start}
+.why-i{border-left:2px solid var(--edge);padding:2px 0 2px 14px}
+.why-i:nth-child(1){border-color:var(--commit)}
+.why-i:nth-child(2){border-color:var(--replica)}
+.why-i:nth-child(3){border-color:var(--leader)}
+.why-i:nth-child(4){border-color:var(--cost)}
+.why-i h3{font-size:14.5px;margin-bottom:3px}
+.why-i p{font-size:12.5px;line-height:1.45}
+
+/* ============================================================
+   08 · DEMO DE CONCURRENCIA
+   ============================================================ */
+.demo{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
+.sess{background:#0A1120;border:1px solid var(--edge);border-radius:11px;overflow:hidden;
+  transition:border-color .3s}
+.sess.ok{border-color:rgba(56,217,160,.55)}
+.sess.no{border-color:rgba(255,122,102,.55)}
+.sess-h{display:flex;justify-content:space-between;align-items:center;padding:8px 13px;
+  background:#0D1729;border-bottom:1px solid var(--edge);
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;color:var(--dim)}
+.sess-h .st{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dimmer)}
+.sess.ok .st{color:var(--commit)}
+.sess.no .st{color:var(--cost)}
+.sess pre{font-family:var(--mono);font-size:11.5px;line-height:1.6;padding:11px 14px;
+  min-height:118px;color:#B9C7E6;white-space:pre}
+.sess .line{opacity:.2;transition:opacity .25s}
+.sess .line.show{opacity:1}
+.explain{margin-top:16px;font-size:13.5px;color:var(--dim);line-height:1.5;min-height:42px}
+.explain b{color:var(--ice);font-weight:600}
+
+/* ============================================================
+   09 · COMPARACIÓN
+   ============================================================ */
+.vs{margin-top:24px;display:grid;grid-template-columns:1fr 170px 1fr;align-items:stretch}
+.vh{padding-bottom:12px;border-bottom:1px solid var(--edge);
+  font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase}
+.vh.l{text-align:right;padding-right:24px;color:var(--dim)}
+.vh.c{border-color:transparent}
+.vh.r{padding-left:24px;color:var(--leader)}
+.vl,.vr{display:flex;align-items:center;padding:10px 0;font-size:13.5px;line-height:1.4;
+  border-bottom:1px solid rgba(34,49,79,.55)}
+.vl{justify-content:flex-end;text-align:right;padding-right:24px;color:#98A8C6}
+.vr{padding-left:24px;color:#D6DFF2}
+.vk{display:flex;align-items:center;justify-content:center;text-align:center;padding:10px 8px;
+  font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--dimmer);border-bottom:1px solid rgba(34,49,79,.55);
+  border-left:1px solid var(--edge);border-right:1px solid var(--edge)}
+.closer{margin-top:20px;font-size:15px;color:var(--ice);text-align:center}
+.closer b{color:var(--leader)}
+
+/* ============================================================
+   10 · CIERRE
+   ============================================================ */
+.fin{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:34px}
+.fin-c{border-top:2px solid var(--edge);padding-top:18px}
+.fin-c:nth-child(1){border-color:var(--replica)}
+.fin-c:nth-child(2){border-color:var(--cost)}
+.fin-c:nth-child(3){border-color:var(--commit)}
+.fin-c .n{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--dimmer);
+  display:block;margin-bottom:12px}
+.fin-c h3{font-size:20px;line-height:1.18;margin-bottom:12px}
+.fin-c p{font-size:13.5px;line-height:1.5}
+.thanks{position:absolute;left:76px;bottom:78px;display:flex;align-items:baseline;gap:18px}
+.thanks span{font-family:var(--display);font-size:26px;font-weight:700;letter-spacing:-.02em}
+.thanks em{font-family:var(--mono);font-style:normal;font-size:11px;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--dimmer)}
+
+/* ============================================================
+   CHROME: barra de clúster + rieles
+   ============================================================ */
+#chrome{position:absolute;top:26px;left:76px;right:76px;display:flex;
+  justify-content:space-between;align-items:center;z-index:5;pointer-events:none}
+.brand{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--dimmer)}
+.brand b{color:var(--dim);font-weight:500}
+.cluster{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:9.5px;
+  letter-spacing:.14em;color:var(--dimmer)}
+.cluster i{width:6px;height:6px;border-radius:50%;background:var(--replica);
+  box-shadow:0 0 8px rgba(114,144,255,.7);display:block}
+.cluster i.l{background:var(--leader);box-shadow:0 0 8px rgba(242,225,92,.8)}
+
+#rail{position:absolute;left:76px;right:76px;bottom:30px;display:flex;align-items:center;
+  gap:18px;z-index:5}
+.ranges{display:flex;gap:4px;flex:1}
+.rg{height:3px;flex:1;background:#1B2740;border-radius:2px;cursor:pointer;
+  transition:background .25s,transform .2s}
+.rg:hover{transform:scaleY(2.4)}
+.rg.done{background:#33456C}
+.rg.now{background:var(--leader);box-shadow:0 0 10px rgba(242,225,92,.5)}
+#pos{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;color:var(--dimmer)}
+#pos b{color:var(--leader);font-weight:500}
+.hint{font-family:var(--mono);font-size:9.5px;letter-spacing:.13em;color:#3E4E70;
+  text-transform:uppercase}
+
+/* notas del expositor */
+#notes{
+  position:fixed;left:0;right:0;bottom:0;z-index:20;
+  background:rgba(6,10,20,.97);border-top:1px solid var(--edge);
+  padding:20px 34px;font-size:15px;line-height:1.6;color:#C9D5EE;
+  transform:translateY(101%);transition:transform .28s cubic-bezier(.2,.7,.3,1);
+  max-height:42vh;overflow:auto;
+}
+#notes.open{transform:none}
+#notes .nh{font-family:var(--mono);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--leader);margin-bottom:8px}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+
+@media print{
+  html,body{overflow:visible;height:auto}
+  #chrome,#rail,#notes{display:none}
+  #stage{transform:none!important}
+  .slide{display:block!important;opacity:1!important;position:relative;
+    page-break-after:always;width:1280px;height:720px}
+}
+</style>
+</head>
+<body>
+
+<div id="stage">
+
+  <div id="chrome">
+    <div class="brand">grupo&nbsp;06 <b>/ bases de datos</b></div>
+    <div class="cluster"><i class="l"></i><i></i><i></i> CLÚSTER 3 NODOS · RF=3</div>
+  </div>
+
+  <!-- ============ 01 ============ -->
+  <section class="slide" id="s1" data-notes="PORTADA (00:00–00:15) · Investigador Teórico. Apertura: «Nos tocó NewSQL, una familia de bases de datos que nace para resolver un dilema concreto: escalar como NoSQL sin perder las garantías del modelo relacional». La animación de la derecha es una escritura pasando por consenso Raft: es el mecanismo del que va toda la exposición.">
+    <div class="hero-l">
+      <div class="tag y r">modelo de bases de datos</div>
+      <h1 class="r">NewSQL</h1>
+      <div class="hero-sub r">Relacional por fuera, distribuido por dentro.</div>
+      <div class="thesis r">Escalar como NoSQL sin renunciar a ACID.</div>
+      <div class="meta r">
+        <div><dt>Integrantes</dt><dd class="names">
+          <span>Julio Alberto De La Ossa Acosta</span>
+          <span>Federick Moreno Villa</span>
+          <span>Sebastián Adith Pupo Castro</span>
+          <span>Yerminson Arias Mercado</span>
+        </dd></div>
+        <div><dt>Curso</dt><dd>Bases de Datos · Ingeniería de Sistemas</dd></div>
+        <div><dt>Caso</dt><dd>Plataforma Integral de Gestión Académica Universitaria</dd></div>
+        <div><dt>Docente</dt><dd>María Angélica García Medina</dd></div>
+        <div><dt>Fecha</dt><dd>26 / 08 / 2026</dd></div>
+      </div>
+    </div>
+    <div class="raft r">
+      <svg viewBox="0 0 420 330">
+        <line x1="66" y1="165" x2="354" y2="57" stroke="#22314F" stroke-width="1.5"/>
+        <line x1="66" y1="165" x2="354" y2="273" stroke="#22314F" stroke-width="1.5"/>
+        <line x1="387" y1="90" x2="387" y2="240" stroke="#22314F" stroke-width="1.5" stroke-dasharray="4 5"/>
+      </svg>
+      <div class="node lead n1">n1<small>LÍDER</small></div>
+      <div class="node n2">n2<small>RÉPLICA</small></div>
+      <div class="node n3">n3<small>RÉPLICA</small></div>
+      <span class="dot w d1"></span><span class="dot w d2"></span>
+      <span class="dot a d3"></span><span class="dot a d4"></span>
+      <div class="raft-cap">escritura → propuesta → mayoría → <b>commit</b></div>
+    </div>
+  </section>
+
+  <!-- ============ 02 ============ -->
+  <section class="slide" id="s2" data-notes="CONTEXTO Y ORIGEN (00:15–02:15 · 2 min) · Investigador Teórico. Idea fuerza: NewSQL no es un modelo de datos nuevo, es una arquitectura nueva para el modelo relacional. Anticipar la pregunta del docente «¿por qué figura junto a ER, documental o grafos?»: porque replantea el nivel físico, no el lógico. De la línea de tiempo, detenerse solo en 2011 y 2012. Los cuadraditos de cada caja son la idea en una imagen: un servidor grande, muchos nodos, muchos nodos con ACID.">
+    <div class="r"><span class="tag">fundamentación teórica</span>
+      <h2>Nace de una tensión, no de una moda</h2></div>
+    <div class="two">
+      <div class="r">
+        <div class="merge">
+          <div class="mbox sql"><div class="chips one"><i></i><b>1 SERVIDOR</b></div><h4>SQL clásico</h4><p>Garantiza ACID e integridad referencial, pero solo escala hacia arriba: un servidor más grande.</p></div>
+          <div class="plus">+</div>
+          <div class="mbox nos"><div class="chips many"><i></i><i></i><i></i><i></i><i></i><b>N NODOS</b></div><h4>NoSQL</h4><p>Escala hacia los lados sumando máquinas, pero renuncia a las transacciones y a la consistencia fuerte.</p></div>
+        </div>
+        <div class="result">
+          <div class="chips acid"><i></i><i></i><i></i><i></i><i></i><b>N NODOS + ACID</b></div>
+          <h4>NewSQL</h4>
+          <p>Sistemas gestores <b>relacionales distribuidos</b>: conservan tablas, PK/FK, SQL y garantías ACID, y añaden particionamiento, replicación y consenso entre nodos.</p>
+        </div>
+        <div class="strip">
+          <div><b>Nivel de abstracción</b><span>Lógico: es relacional y el diseño no cambia. Lo nuevo ocurre en el nivel físico — dónde vive cada fila y cómo se acuerda un cambio entre máquinas.</span></div>
+          <div><b>No es</b><span>Ni NoSQL con una capa SQL encima, ni un simple motor en memoria: es un SGBD relacional cuyo almacenamiento está repartido.</span></div>
+        </div>
+      </div>
+      <div class="r">
+        <div class="tag" style="margin-bottom:2px">cómo llegamos hasta aquí</div>
+        <div class="tl">
+          <div class="tl-row"><div class="tl-y">2008</div><p>El tráfico web desborda los RDBMS monolíticos. Aparece NoSQL: escala, pero abandona ACID.</p></div>
+          <div class="tl-row"><div class="tl-y">2011</div><p>Matthew Aslett (451 Group) acuña el término <b>NewSQL</b> para los motores que buscan ambas cosas.</p></div>
+          <div class="tl-row"><div class="tl-y">2012</div><p>Google publica <b>Spanner</b>: transacciones ACID a escala global sincronizadas con TrueTime.</p></div>
+          <div class="tl-row"><div class="tl-y">2015</div><p>CockroachDB, TiDB y YugabyteDB lo llevan al código abierto usando consenso Raft.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 ============ -->
+  <section class="slide" id="s3" data-notes="FUNDAMENTOS · parte 1 (02:15–03:45) · Modelador. Señalar la tabla: los tres primeros componentes son idénticos al modelo relacional. Lo único nuevo es la columna de la derecha: la misma tabla partida en rangos y replicada en tres nodos. Cerrar con la frase amarilla. Si preguntan por el mapa de nodos: los tres guardan los dos rangos (RF=3), pero el liderazgo se reparte para que ningún nodo reciba todas las escrituras.">
+    <div class="r"><span class="tag">componentes estructurales</span>
+      <h2>La misma tabla, repartida</h2></div>
+    <div class="tblwrap">
+      <div class="r">
+        <div class="rel">
+          <div class="rel-h"><span>periodo</span><span>estudiante_id</span><span>estado</span><span></span></div>
+          <div class="rel-r p1"><span>2026-1</span><span>c3f1…9a</span><span>ACTIVA</span><span class="rng"></span></div>
+          <div class="rel-r p1"><span>2026-1</span><span>7be0…24</span><span>ACTIVA</span><span></span></div>
+          <div class="rel-r p2"><span>2026-2</span><span>10d4…f7</span><span>ACTIVA</span><span class="rng"></span></div>
+          <div class="rel-r p2"><span>2026-2</span><span>a882…3c</span><span>RETIRADA</span><span></span></div>
+          <div class="rel-f">PARTITION BY LIST (periodo) · cada rango tiene su propio <b>grupo Raft con un líder</b></div>
+        </div>
+        <div class="nodes">
+          <div class="nd"><h5>n1 <span>NODO 1</span></h5>
+            <em>range 1 <b class="L">LÍDER</b></em><em>range 2 <b class="R">réplica</b></em></div>
+          <div class="nd"><h5>n2 <span>NODO 2</span></h5>
+            <em>range 1 <b class="R">réplica</b></em><em>range 2 <b class="L">LÍDER</b></em></div>
+          <div class="nd"><h5>n3 <span>NODO 3</span></h5>
+            <em>range 1 <b class="R">réplica</b></em><em>range 2 <b class="R">réplica</b></em></div>
+        </div>
+      </div>
+      <div class="r">
+        <div class="notes-list">
+          <div class="nl"><i>01</i><div><h3>Relaciones</h3><p>Estructura lógica idéntica al relacional: la tabla es una tabla.</p></div></div>
+          <div class="nl"><i>02</i><div><h3>Atributos y dominios</h3><p>Tipos SQL estándar. Se prefiere UUID sobre enteros secuenciales para no concentrar las escrituras en un solo nodo.</p></div></div>
+          <div class="nl"><i>03</i><div><h3>Claves y restricciones</h3><p>PK, FK, UNIQUE y CHECK. La integridad referencial se valida <b>entre</b> nodos, no solo dentro de uno.</p></div></div>
+          <div class="nl hot"><i>04</i><div><h3>Unidades de distribución</h3><p>La tabla se divide en rangos; cada rango se replica en varios nodos y elige un líder.</p></div></div>
+        </div>
+        <div class="verdict">Los tres primeros los comparte con el modelo relacional clásico. El cuarto es lo que lo convierte en NewSQL.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 04 ============ -->
+  <section class="slide" id="s4" data-notes="FUNDAMENTOS · parte 2 (03:45–05:15) · Modelador. Leer el esquema: es un esquema relacional corriente. Detenerse en las dos líneas amarillas: eso es lo único que un esquema relacional clásico no puede expresar. Las dos barras de abajo explican la quinta regla: con SERIAL todas las inserciones caen en la misma barra; con UUID se reparten.">
+    <div class="r"><span class="tag y">representación formal</span>
+      <h2>Cómo se escribe el modelo</h2></div>
+    <div class="grid2">
+      <div class="term r">
+        <div class="term-b"><i></i><i></i><i></i><span>esquema.sql</span></div>
+<pre><span class="t">ESTUDIANTE</span>(id <span class="k">PK</span>, nombre, correo, programa_id <span class="k">FK</span>)
+<span class="t">PROGRAMA</span>(id <span class="k">PK</span>, nombre, facultad)
+<span class="t">ASIGNATURA</span>(id <span class="k">PK</span>, nombre, creditos, programa_id <span class="k">FK</span>)
+<span class="t">MATRICULA</span>(id <span class="k">PK</span>, estudiante_id <span class="k">FK</span>,
+           asignatura_id <span class="k">FK</span>, periodo, estado)
+
+<span class="c">-- hasta aquí, relacional puro
+-- lo que añade NewSQL:</span>
+
+<span class="hl">PARTITION BY LIST (periodo)</span>
+<span class="hl">REPLICAS = 3     CONSENSO = Raft</span></pre>
+        <div class="spread">
+          <div class="sp bad"><h5>PK con SERIAL</h5>
+            <div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <p>100% de las escrituras en un nodo</p></div>
+          <div class="sp good"><h5>PK con UUID</h5>
+            <div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <p>carga pareja entre todos los rangos</p></div>
+        </div>
+      </div>
+      <div class="rules r">
+        <div class="rule"><h3>La clave primaria también reparte</h3><p>No solo identifica la fila: <b>PRIMARY KEY</b> define en qué rango cae y, por tanto, en qué nodos vive.</p></div>
+        <div class="rule"><h3>Las claves foráneas cruzan nodos</h3><p>La integridad referencial se conserva aunque la fila referida esté en otra máquina.</p></div>
+        <div class="rule"><h3>Cláusulas de ubicación</h3><p><b>PARTITION BY</b>, <b>LOCALITY</b> o <b>REGION</b> declaran dónde debe residir físicamente cada partición.</p></div>
+        <div class="rule"><h3>Consultas en SQL estándar</h3><p>El planificador distribuido decide qué nodo ejecuta cada parte del plan. El SELECT no cambia.</p></div>
+        <div class="rule"><h3>Sin claves autoincrementales</h3><p>Un <b>SERIAL</b> haría que todas las inserciones nuevas caigan en el mismo rango. Se usa <b>UUID</b> para repartir la escritura.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 05 ============ -->
+  <section class="slide" id="s5" data-notes="VENTAJAS Y LIMITACIONES (05:15–07:15 · 2 min) · Analista Técnico. No leer las ocho: destacar escalabilidad horizontal + ACID de un lado, y latencia por consenso + costo del otro. Recordar la animación de la portada: esa ida y vuelta entre nodos es exactamente la latencia que se paga. Las barras del pie dan el orden de magnitud real: sub-milisegundo local, pocos milisegundos con consenso en la misma región, decenas entre continentes. Ese es el precio exacto de ACID distribuido.">
+    <div class="r"><span class="tag g">balance técnico</span>
+      <h2>Todo lo que gana, lo paga en otra parte</h2></div>
+    <div class="scale r">
+      <div class="col gain">
+        <h3>Se gana</h3>
+        <div class="item"><em>+</em><div><h4>Escalabilidad</h4><p>Horizontal: se añaden nodos y el motor reparte los rangos solo, sin sharding manual.</p></div></div>
+        <div class="item"><em>+</em><div><h4>Consistencia</h4><p>Transacciones serializables entre nodos, no consistencia eventual.</p></div></div>
+        <div class="item"><em>+</em><div><h4>Integridad</h4><p>PK, FK y UNIQUE se validan aunque las filas vivan en máquinas distintas.</p></div></div>
+        <div class="item"><em>+</em><div><h4>Disponibilidad</h4><p>Réplicas y elección de líder: la caída de un nodo no corta el servicio.</p></div></div>
+        <div class="item"><em>+</em><div><h4>Compatibilidad</h4><p>SQL estándar: se reutilizan consultas, ORM y herramientas existentes.</p></div></div>
+      </div>
+      <div class="col cost">
+        <h3>Se paga</h3>
+        <div class="item"><em>−</em><div><h4>Rendimiento</h4><p>Cada escritura espera el acuerdo de la mayoría: nunca iguala a un INSERT local.</p></div></div>
+        <div class="item"><em>−</em><div><h4>Flexibilidad</h4><p>Esquema rígido: cambiar una tabla exige un DDL coordinado entre todos los nodos.</p></div></div>
+        <div class="item"><em>−</em><div><h4>Operación</h4><p>Despliegue, monitoreo y relojes sincronizados exigen un equipo con experiencia.</p></div></div>
+        <div class="item"><em>−</em><div><h4>Costo</h4><p>Mínimo tres nodos para tolerar un fallo: no cabe en un servidor único.</p></div></div>
+        <div class="item"><em>−</em><div><h4>Madurez</h4><p>Menos años en producción y menos soporte de terceros que PostgreSQL u Oracle.</p></div></div>
+      </div>
+    </div>
+    <div class="lat r">
+      <div class="lat-h">Qué cuesta una escritura · orden de magnitud</div>
+      <div class="lat-r"><span>Commit local, un solo servidor</span>
+        <div class="lat-b"><i style="--w:4%;background:var(--commit)"></i></div><em>&lt; 1 ms</em></div>
+      <div class="lat-r"><span>Commit con consenso, misma región</span>
+        <div class="lat-b"><i style="--w:22%;background:var(--leader)"></i></div><em>1 – 5 ms</em></div>
+      <div class="lat-r"><span>Commit con consenso, entre continentes</span>
+        <div class="lat-b"><i style="--w:100%;background:var(--cost)"></i></div><em>50 – 100 ms</em></div>
+    </div>
+  </section>
+
+  <!-- ============ 06 ============ -->
+  <section class="slide" id="s6" data-notes="MOTORES REALES (07:15–07:35) · Analista Técnico. No leer la lista: nombrar Spanner como el origen del enfoque y saltar a las dos filas marcadas, que son la elección del grupo. Leer la justificación de abajo. La columna del medio indica el mecanismo de consenso de cada motor: casi todos usan Raft; Spanner usa Paxos con TrueTime.">
+    <div class="r"><span class="tag">motores en producción</span>
+      <h2>Quién lo implementa hoy</h2></div>
+    <div class="engines r">
+      <div class="eng"><b>Google Spanner</b><span class="org">Google Cloud</span><span class="mech">Paxos + TrueTime</span><p>ACID global sincronizado con TrueTime: relojes atómicos y GPS.</p><span class="badge">origen</span></div>
+      <div class="eng pick"><b>CockroachDB</b><span class="org">Cockroach Labs</span><span class="mech">Raft</span><p>Consenso Raft y compatibilidad con PostgreSQL; despliegue multirregión.</p><span class="badge">elegido</span></div>
+      <div class="eng"><b>TiDB</b><span class="org">PingCAP</span><span class="mech">Raft (TiKV)</span><p>Separa cómputo y almacenamiento (TiKV); soporta cargas HTAP.</p><span class="badge">htap</span></div>
+      <div class="eng"><b>VoltDB</b><span class="org">M. Stonebraker</span><span class="mech">k-safety</span><p>En memoria, ejecución determinista y latencia muy baja.</p><span class="badge">in-memory</span></div>
+      <div class="eng"><b>SingleStore</b><span class="org">SingleStore Inc.</span><span class="mech">Réplica sínc.</span><p>Almacenamiento híbrido fila/columna para analítica en tiempo real.</p><span class="badge">híbrido</span></div>
+      <div class="eng pick"><b>YugabyteDB</b><span class="org">Yugabyte</span><span class="mech">Raft</span><p>Capa SQL compatible con PostgreSQL sobre almacenamiento distribuido.</p><span class="badge">elegido</span></div>
+    </div>
+    <div class="choice r">
+      <span class="lbl">Nuestra<br>elección</span>
+      <p>CockroachDB o YugabyteDB. Al ser compatibles con PostgreSQL, la universidad reutiliza su esquema relacional sin reescribirlo; garantizan ACID entre sedes y toleran la caída de un nodo sin interrumpir el periodo de matrículas.</p>
+    </div>
+  </section>
+
+  <!-- ============ 07 ============ -->
+  <section class="slide" id="s7" data-notes="CASO DE APLICACIÓN · parte 1 (07:35–08:35) · Aplicador. Entrar por el centro: ASIGNATURA es la entidad eje. Explicar MATRÍCULA como resolución del N:M entre estudiante y asignatura, y aterrizarlo en el problema real: dos estudiantes pidiendo el último cupo al mismo tiempo. Esa es la entrada a la siguiente diapositiva.">
+    <div class="r"><span class="tag">caso transversal</span>
+      <h2>Gestión académica universitaria</h2></div>
+    <div class="caso">
+      <div class="r">
+        <div class="er">
+          <svg viewBox="0 0 700 386">
+            <g stroke="#2E4370" stroke-width="1.6" fill="none">
+              <line x1="350" y1="64"  x2="350" y2="112"/>
+              <line x1="616" y1="64"  x2="616" y2="112"/>
+              <line x1="168" y1="140" x2="266" y2="140"/>
+              <line x1="434" y1="140" x2="532" y2="140"/>
+              <line x1="350" y1="168" x2="350" y2="216"/>
+              <line x1="168" y1="244" x2="266" y2="244"/>
+              <line x1="350" y1="272" x2="350" y2="320"/>
+              <polyline points="390,168 390,192 616,192 616,216"/>
+              <polyline points="616,272 616,348 434,348"/>
+            </g>
+            <g class="card-l" text-anchor="middle">
+              <text x="375" y="93">N:M</text><text x="641" y="93">1:N</text>
+              <text x="217" y="132">1:N</text><text x="483" y="132">1:N</text>
+              <text x="375" y="197">1:N</text><text x="217" y="236">1:N</text>
+              <text x="375" y="301">1:N</text><text x="503" y="186">1:N</text>
+              <text x="525" y="342">1:N</text>
+            </g>
+          </svg>
+          <div class="ent" style="left:266px;top:8px">DOCENTE</div>
+          <div class="ent" style="left:532px;top:8px">AULA</div>
+          <div class="ent" style="left:0;top:112px">PROGRAMA</div>
+          <div class="ent core" style="left:266px;top:112px">ASIGNATURA</div>
+          <div class="ent" style="left:532px;top:112px">HORARIO</div>
+          <div class="ent" style="left:0;top:216px">ESTUDIANTE</div>
+          <div class="ent join" style="left:266px;top:216px">MATRÍCULA</div>
+          <div class="ent" style="left:532px;top:216px">EVALUACIÓN</div>
+          <div class="ent" style="left:266px;top:320px">CALIFICACIÓN</div>
+          <div class="pchip" style="left:0;top:332px">PARTITION BY periodo · RF = 3</div>
+        </div>
+        <div class="reqs">
+          <span class="reqs-l">Requisitos del caso que resuelve este modelo</span>
+          <div>
+            <em>Historial académico</em>
+            <em>Promedio por estudiante</em>
+            <em>Estudiantes por asignatura</em>
+            <em>Cambios de matrícula</em>
+            <em>Horarios con día, hora y aula</em>
+            <em>Capacidad del aula</em>
+            <em>Integridad referencial entre sedes</em>
+          </div>
+        </div>
+      </div>
+      <div class="why r">
+        <div class="why-i"><h3>Matrícula resuelve el N:M</h3><p>Un estudiante cursa varias asignaturas y cada asignatura tiene muchos estudiantes. La relación pasa a ser una tabla propia, con periodo y estado.</p></div>
+        <div class="why-i"><h3>Particionamiento por periodo</h3><p>Los datos se reparten por periodo académico: las consultas del semestre en curso tocan pocas particiones.</p></div>
+        <div class="why-i"><h3>Cupos sin sobreventa</h3><p>El descuento del cupo ocurre dentro de una transacción ACID distribuida. Dos matrículas simultáneas nunca ocupan el mismo lugar.</p></div>
+        <div class="why-i"><h3>Disponibilidad en picos</h3><p>Con réplicas en varios nodos, la caída de una máquina no detiene el proceso de inscripción.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 08 ============ -->
+  <section class="slide" id="s8" data-notes="CASO DE APLICACIÓN · parte 2 (08:35–09:20) · Aplicador. La simulación corre sola y se repite en bucle: no hay que tocar nada. Contar el problema mientras avanza («queda un cupo y dos estudiantes le dan clic al mismo tiempo») y señalar la cláusula WHERE cupos > 0, el COMMIT de la sesión A y el ROLLBACK de la B. Si el docente pregunta cómo lo logra: control de concurrencia multiversión más consenso entre réplicas.">
+    <div class="r"><span class="tag y">estructura técnica</span>
+      <h2>Queda un cupo y dos personas le dan clic</h2></div>
+    <div class="grid2" style="margin-top:18px;grid-template-columns:1fr 1fr">
+      <div class="r">
+        <div class="term">
+          <div class="term-b"><i></i><i></i><i></i><span>matricula.sql</span></div>
+<pre><span class="k">CREATE TABLE</span> <span class="t">matricula</span> (
+  id            <span class="k">UUID DEFAULT</span> gen_random_uuid(),
+  estudiante_id <span class="k">UUID NOT NULL REFERENCES</span> estudiante(id),
+  asignatura_id <span class="k">UUID NOT NULL REFERENCES</span> asignatura(id),
+  periodo       <span class="k">STRING</span>(10) <span class="k">NOT NULL</span>,
+  estado        <span class="k">STRING</span>(15) <span class="k">NOT NULL</span>,
+  <span class="hl">PRIMARY KEY</span> (periodo, id),
+  <span class="hl">UNIQUE</span> (estudiante_id, asignatura_id, periodo)
+) <span class="hl">PARTITION BY LIST</span> (periodo) (
+  PARTITION p2026a <span class="k">VALUES IN</span> (<span class="s">'2026-1'</span>),
+  PARTITION p2026b <span class="k">VALUES IN</span> (<span class="s">'2026-2'</span>)
+);</pre>
+        </div>
+        <div class="ann">
+          <div><b>PRIMARY KEY (periodo, id)</b><span>El periodo encabeza la clave: todas las matrículas del semestre en curso caen en la misma partición y las consultas del periodo tocan un solo rango.</span></div>
+          <div><b>UNIQUE (estudiante, asignatura, periodo)</b><span>Impide matricular dos veces la misma asignatura. Se valida entre nodos, aunque las dos filas lleguen a réplicas distintas.</span></div>
+        </div>
+      </div>
+      <div class="r">
+        <div class="stat"><span>cupos disponibles en la asignatura</span><b id="cupos">1</b></div>
+        <div class="demo">
+          <div class="sess" id="sA">
+            <div class="sess-h"><span>sesión A · nodo n1</span><span class="st" id="stA">en espera</span></div>
+            <pre id="preA"></pre>
+          </div>
+          <div class="sess" id="sB">
+            <div class="sess-h"><span>sesión B · nodo n3</span><span class="st" id="stB">en espera</span></div>
+            <pre id="preB"></pre>
+          </div>
+        </div>
+        <div class="explain" id="explain">Dos transacciones piden el último cupo en el mismo instante, en nodos distintos.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 09 ============ -->
+  <section class="slide" id="s9" data-notes="COMPARACIÓN BREVE (09:20–09:45) · Analista Técnico. Leer solo tres filas: escalabilidad, costo y cuándo conviene. Cerrar con la frase final: no hay modelo superior, hay intercambio.">
+    <div class="r"><span class="tag">comparación</span>
+      <h2>NewSQL frente al relacional clásico</h2></div>
+    <div class="vs r">
+      <div class="vh l">Relacional clásico</div><div class="vh c"></div><div class="vh r">NewSQL</div>
+
+      <div class="vl">Vertical: agrandar el servidor; el sharding lo asume la aplicación</div>
+      <div class="vk">escalabilidad</div>
+      <div class="vr">Horizontal: se añaden nodos y el motor redistribuye los rangos</div>
+
+      <div class="vl">ACID sólidas, dentro de una sola instancia</div>
+      <div class="vk">transacciones</div>
+      <div class="vr">ACID entre nodos mediante consenso distribuido</div>
+
+      <div class="vl">Tablas, tuplas, PK y FK</div>
+      <div class="vk">modelo de datos</div>
+      <div class="vr">Idéntico: cambia la arquitectura, no el modelo</div>
+
+      <div class="vl">Réplicas externas y failover configurado aparte</div>
+      <div class="vk">tolerancia a fallos</div>
+      <div class="vr">Replicación y elección de líder dentro del propio motor</div>
+
+      <div class="vl">Bajo: un servidor y un DBA bastan</div>
+      <div class="vk">costo</div>
+      <div class="vr">Alto: mínimo tres nodos, monitoreo y relojes sincronizados</div>
+
+      <div class="vl">Punto de partida de casi todos los sistemas ya existentes</div>
+      <div class="vk">migración</div>
+      <div class="vr">Compatible con PostgreSQL: el esquema se migra sin reescribirlo</div>
+
+      <div class="vl">Una sede, volumen moderado, presupuesto ajustado</div>
+      <div class="vk">cuándo conviene</div>
+      <div class="vr">Multi-sede, alta concurrencia, disponibilidad crítica</div>
+    </div>
+    <div class="closer r">Ninguno es superior en abstracto: <b>NewSQL cambia simplicidad operativa por escala y disponibilidad.</b></div>
+  </section>
+
+  <!-- ============ 10 ============ -->
+  <section class="slide" id="s10" data-notes="CIERRE (09:45–10:00) · Aplicador o quien coordine. Enunciar las tres conclusiones sin leerlas completas y cerrar con la fila de preguntas: tres síes llevan a NewSQL; un solo no devuelve al relacional clásico. Preguntas probables: (1) ¿NewSQL es un modelo de datos o una arquitectura? → arquitectura sobre el modelo relacional. (2) ¿Cómo garantiza ACID entre nodos? → consenso Raft o Paxos más control de concurrencia multiversión. (3) ¿Por qué no NoSQL aquí? → matrículas y calificaciones exigen consistencia fuerte.">
+    <div class="r"><span class="tag c">cierre</span>
+      <h2>Tres conclusiones</h2></div>
+    <div class="fin r">
+      <div class="fin-c"><span class="n">01</span><h3>Preserva el modelo relacional, no lo reemplaza</h3>
+        <p>Conserva tablas, claves y ACID; cambia la escalabilidad vertical por distribución. Por eso el diseño lógico de la plataforma académica es idéntico al relacional: lo que cambia es dónde vive cada dato.</p></div>
+      <div class="fin-c"><span class="n">02</span><h3>La escala se paga en latencia y complejidad</h3>
+        <p>Cada escritura exige consenso entre réplicas y un mínimo de tres nodos. Solo se justifica cuando la concurrencia real —los picos de matrícula— supera lo que un servidor único puede sostener.</p></div>
+      <div class="fin-c"><span class="n">03</span><h3>Encaja en una universidad multi-sede</h3>
+        <p>Si opera en varias ciudades y no puede tolerar inconsistencias ni caídas durante las inscripciones, NewSQL responde mejor. Con una sola sede y carga moderada, un RDBMS clásico sigue siendo más eficiente.</p></div>
+    </div>
+    <div class="flow r">
+      <span class="q">¿Varias sedes?</span><span class="ar">→</span>
+      <span class="q">¿Picos de concurrencia?</span><span class="ar">→</span>
+      <span class="q">¿Consistencia innegociable?</span><span class="ar">→</span>
+      <span class="res yes">sí a las tres · NewSQL</span>
+      <span class="ar">/</span>
+      <span class="res no">alguna no · relacional</span>
+    </div>
+    <div class="thanks r"><span>Gracias.</span><em>¿preguntas?</em></div>
+  </section>
+
+  <div id="rail">
+    <div class="ranges" id="ranges"></div>
+    <div id="pos"><b>01</b> / 10</div>
+    <div class="hint">← → navegar · N notas</div>
+  </div>
+
+</div>
+
+<div id="notes"><div class="nh">Notas del expositor</div><div id="notes-body"></div></div>
+
+<script>
+(function(){
+  "use strict";
+  var stage  = document.getElementById('stage');
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var ranges = document.getElementById('ranges');
+  var pos    = document.getElementById('pos');
+  var notes  = document.getElementById('notes');
+  var nbody  = document.getElementById('notes-body');
+  var i = 0;
+
+  /* --- escala del escenario --- */
+  function fit(){
+    var k = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    stage.style.setProperty('--k', k);
+  }
+  window.addEventListener('resize', fit); fit();
+
+  /* --- riel de rangos --- */
+  slides.forEach(function(_, n){
+    var b = document.createElement('div');
+    b.className = 'rg';
+    b.addEventListener('click', function(){ go(n); });
+    ranges.appendChild(b);
+  });
+  var bars = Array.prototype.slice.call(ranges.children);
+
+  function go(n){
+    if(n < 0 || n >= slides.length) return;
+    slides[i].classList.remove('on');
+    i = n;
+    slides[i].classList.add('on');
+    bars.forEach(function(b, x){
+      b.className = 'rg' + (x < i ? ' done' : x === i ? ' now' : '');
+    });
+    pos.innerHTML = '<b>' + String(i+1).padStart(2,'0') + '</b> / ' + slides.length;
+    nbody.textContent = slides[i].dataset.notes || '';
+    onEnter(i);
+  }
+
+  /* animaciones que dependen de la diapositiva activa */
+  function onEnter(n){
+    stopDemo();
+    document.querySelectorAll('.lat-r').forEach(function(r){ r.classList.remove('go'); });
+    if(n === 4){
+      var rows = slides[4].querySelectorAll('.lat-r');
+      rows.forEach(function(r, x){
+        setTimeout(function(){ r.classList.add('go'); }, 260 + x*180);
+      });
+    }
+    if(n === 7){ setTimeout(startDemo, 700); }
+  }
+
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' '){ e.preventDefault(); go(i+1); }
+    else if(e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); go(i-1); }
+    else if(e.key === 'Home'){ go(0); }
+    else if(e.key === 'End'){ go(slides.length-1); }
+    else if(e.key === 'n' || e.key === 'N'){ notes.classList.toggle('open'); }
+    else if(e.key === 'f' || e.key === 'F'){
+      if(document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    }
+    else if(/^[1-9]$/.test(e.key)){ go(parseInt(e.key,10)-1); }
+    else if(e.key === '0'){ go(9); }
+  });
+
+  /* swipe en pantallas táctiles */
+  var x0 = null;
+  document.addEventListener('touchstart', function(e){ x0 = e.touches[0].clientX; }, {passive:true});
+  document.addEventListener('touchend', function(e){
+    if(x0 === null) return;
+    var dx = e.changedTouches[0].clientX - x0;
+    if(Math.abs(dx) > 55) go(dx < 0 ? i+1 : i-1);
+    x0 = null;
+  });
+
+  /* ------------------------------------------------------------
+     Carrera por el último cupo (diapositiva 08).
+     Corre sola al entrar y se repite en bucle. Sin clics.
+     ------------------------------------------------------------ */
+  var A = [
+    'BEGIN;',
+    'SELECT cupos FROM asignatura   -- 1',
+    'UPDATE asignatura SET cupos = cupos - 1',
+    '  WHERE id = $2 AND cupos > 0;',
+    'COMMIT;   -- la mayoría de réplicas acepta'
+  ];
+  var B = [
+    'BEGIN;',
+    'SELECT cupos FROM asignatura   -- 1',
+    'UPDATE asignatura SET cupos = cupos - 1',
+    '  WHERE id = $2 AND cupos > 0;',
+    'ROLLBACK; -- 0 filas: el cupo ya no existe'
+  ];
+
+  var preA = document.getElementById('preA');
+  var preB = document.getElementById('preB');
+  var sA = document.getElementById('sA'), sB = document.getElementById('sB');
+  var stA = document.getElementById('stA'), stB = document.getElementById('stB');
+  var cupos = document.getElementById('cupos');
+  var explain = document.getElementById('explain');
+  var timers = [];
+
+  function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+  function paint(){
+    preA.innerHTML = A.map(function(l){ return '<span class="line">'+esc(l)+'</span>'; }).join('\n');
+    preB.innerHTML = B.map(function(l){ return '<span class="line">'+esc(l)+'</span>'; }).join('\n');
+  }
+
+  function resetDemo(){
+    paint();
+    sA.className = 'sess'; sB.className = 'sess';
+    stA.textContent = 'en espera'; stB.textContent = 'en espera';
+    cupos.textContent = '1'; cupos.className = '';
+    explain.innerHTML = 'Dos transacciones piden el último cupo en el mismo instante, en nodos distintos.';
+  }
+
+  function stopDemo(){
+    timers.forEach(clearTimeout); timers = [];
+    resetDemo();
+  }
+
+  function startDemo(){
+    resetDemo();
+    var la = preA.querySelectorAll('.line');
+    var lb = preB.querySelectorAll('.line');
+    var step = 700;
+
+    [0,1,2,3].forEach(function(n){
+      timers.push(setTimeout(function(){
+        la[n].classList.add('show'); lb[n].classList.add('show');
+        if(n === 0) explain.innerHTML = 'Las dos abren transacción a la vez, cada una en su nodo.';
+        if(n === 1) explain.innerHTML = 'Las dos leen <b>cupos = 1</b>. Sin transacciones serializables, las dos se matricularían.';
+        if(n === 3) explain.innerHTML = 'Las dos intentan descontar. El motor las ordena por consenso: una entra primero.';
+      }, step*(n+1)));
+    });
+
+    timers.push(setTimeout(function(){
+      la[4].classList.add('show');
+      sA.classList.add('ok'); stA.textContent = 'commit';
+      cupos.textContent = '0'; cupos.className = 'zero';
+      explain.innerHTML = 'La sesión A confirma: la mayoría de réplicas acepta el cambio y el cupo baja a cero.';
+    }, step*5.4));
+
+    timers.push(setTimeout(function(){
+      lb[4].classList.add('show');
+      sB.classList.add('no'); stB.textContent = 'rollback';
+      explain.innerHTML = 'La sesión B encuentra <b>cupos = 0</b>: su UPDATE no afecta ninguna fila y hace rollback. ' +
+                          'Un cupo, una matrícula — garantizado entre nodos, no dentro de uno.';
+    }, step*6.6));
+
+    timers.push(setTimeout(startDemo, step*13));
+  }
+
+  resetDemo();
+  go(0);
+})();
+</script>
+</body>
+</html>
